@@ -1,0 +1,21 @@
+### Windows
+# Windows thumbnail cache files
+Thumbs.db
+# Build/runtime junk that must never reach the remote (P1 ritual is
+# `git add -A`, so the absence of this file was a real hazard).
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+router.db
+backups/
+
+# Windows shortcuts
+*.lnk
+
+# Folder config file
+[Dd]esktop.ini
+
+# Recycle Bin used on file shares
+$RECYCLE.BIN/

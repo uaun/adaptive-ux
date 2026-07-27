@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adaptive UX — minimal case</title>
+    <script>
+      // Boot diagnostics: any uncaught error paints on screen, so a blank page
+      // can explain itself even on a phone with no devtools.
+      (function () {
+        function show(msg) {
+          var el = document.getElementById('boot-errors');
+          if (!el) {
+            el = document.createElement('div');
+            el.id = 'boot-errors';
+            el.style.cssText =
+              'position:fixed;left:12px;right:12px;bottom:12px;z-index:99;' +
+              'background:#3a1420;color:#ffd7de;border:1px solid #7a2a3a;' +
+              'border-radius:10px;padding:10px 12px;white-space:pre-wrap;' +
+              'font:12px/1.5 ui-monospace,Menlo,monospace;max-height:40vh;overflow:auto;';
+            (document.body || document.documentElement).appendChild(el);
+          }
+          el.textContent += (el.textContent ? '\n' : '') + msg;
+        }
+        window.addEventListener('error', function (e) {
+          show('Boot error: ' + (e.message || e.type) + (e.filename ? '  @ ' + e.filename + ':' + e.lineno : ''));
+        });
+        // Resource failures (a blocked or missing script) do not bubble, so they
+        // need the capture phase. This is the silent case: UI with no scene.
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e.target;
+            if (t && t !== window && (t.src || t.href)) {
+              show('Failed to load: ' + (t.src || t.href) + '\nThe page loaded but its script did not. Serve the app with "npm run dev" instead of opening this file directly, or use the single-file build.');
+            }
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', function (e) {
+          show('Boot error (promise): ' + ((e.reason && (e.reason.message || e.reason)) || 'unknown'));
+        });
+      })();
+    </script>
+    <style>
+      :root {
+        --ink: #101418;
+        --panel: #171d24;
+        --line: #2a323c;
+        --text: #e8ecf1;
+        --muted: #9aa5b1;
+        --accent: #ffb000;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--ink);
+        color: var(--text);
+        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+      #stage { position: fixed; inset: 0; }
+      canvas { display: block; }
+
+      /* The signature: delivery made visible. The periphery is a ring, not a popup. */
+      #ring {
+        position: fixed; inset: 0; pointer-events: none; opacity: 0;
+        box-shadow: inset 0 0 90px 18px color-mix(in srgb, var(--accent) 55%, transparent);
+        transition: opacity 600ms ease;
+      }
+      #ring.on { opacity: 1; }
+      @media (prefers-reduced-motion: reduce) { #ring { transition: none; } }
+
+      header {
+        position: fixed; top: 0; left: 0; right: 0;
+        display: flex; align-items: center; gap: 14px;
+        padding: 12px 16px;
+      }
+      header h1 { font-size: 14px; font-weight: 600; letter-spacing: 0.04em; margin: 0; color: var(--muted); }
+      .spacer { flex: 1; }
+
+      .swatches { display: flex; gap: 8px; }
+      .swatch {
+        width: 26px; height: 26px; border-radius: 50%;
+        border: 2px solid transparent; background: var(--c); cursor: pointer;
+      }
+      .swatch.current { border-color: var(--text); }
+      .swatch:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      button.plain {
+        background: var(--panel); color: var(--text);
+        border: 1px solid var(--line); border-radius: 8px;
+        padding: 6px 12px; font: inherit; cursor: pointer;
+      }
+      button.plain:hover { border-color: var(--muted); }
+
+      label.toggle { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+
+      #offer {
+        position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+        padding: 14px 16px; width: min(420px, calc(100vw - 32px));
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      }
+      #offer.quiet { opacity: 0.72; padding: 10px 12px; }
+      #offer.hidden { display: none; }
+      #offer-label { font-weight: 600; }
+      #offer-meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+      #offer .row { display: flex; gap: 8px; margin-top: 10px; }
+      #accept { background: var(--accent); color: #211500; border: none; font-weight: 600; }
+
+      #receipts {
+        position: fixed; top: 56px; right: 16px; bottom: 16px; width: min(360px, 90vw);
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+        padding: 12px 14px; overflow: auto;
+      }
+      #receipts.hidden { display: none; }
+      #receipts h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+      #receipt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+      #receipt-list li {
+        border-top: 1px solid var(--line); padding-top: 8px;
+        font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #receipt-list li span { color: var(--muted); }
+
+      .boot {
+        font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #ffd7de; background: #3a1420; border: 1px solid #7a2a3a;
+        border-radius: 6px; padding: 4px 8px; max-width: 46ch;
+      }
+      .boot.ok { color: var(--muted); background: transparent; border-color: var(--line); }
+
+      /* DOM fallback view: same world, no WebGL. */
+      .dom-stage {
+        position: absolute; inset: 0; display: grid; place-items: center;
+        perspective: 900px;
+      }
+      .dom-row { display: flex; gap: 26px; transform: rotateX(8deg); }
+      .dom-cube {
+        width: 110px; height: 110px; border: none; padding: 0; cursor: pointer;
+        background: var(--face);
+        border-radius: 4px;
+        box-shadow:
+          inset -18px -18px 0 rgba(0, 0, 0, 0.28),
+          inset 0 18px 0 rgba(255, 255, 255, 0.10),
+          0 24px 40px rgba(0, 0, 0, 0.5);
+        transition: transform 140ms ease;
+      }
+      .dom-cube:hover { transform: translateY(-4px); }
+      .dom-cube.ghost { animation: ghostpulse 1.4s ease-in-out infinite; }
+      @keyframes ghostpulse {
+        0%, 100% { box-shadow: inset -18px -18px 0 rgba(0,0,0,0.28), 0 0 0 2px var(--ghost), 0 24px 40px rgba(0,0,0,0.5); }
+        50% { box-shadow: inset -18px -18px 0 rgba(0,0,0,0.28), 0 0 26px 6px var(--ghost), 0 24px 40px rgba(0,0,0,0.5); }
+      }
+      .dom-stage.reduced .dom-cube.ghost { animation: none; box-shadow: 0 0 0 3px var(--ghost); }
+      @media (max-width: 700px) {
+        .dom-row { gap: 12px; }
+        .dom-cube { width: 56px; height: 56px; }
+      }
+
+      footer {
+        position: fixed; left: 16px; bottom: 16px;
+        color: var(--muted); font-size: 12.5px; max-width: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="ring" aria-hidden="true"></div>
+
+    <header>
+      <h1>ADAPTIVE UX &middot; MINIMAL CASE</h1>
+      <div id="boot" class="boot">Script has not run. If this line stays, the page's JavaScript never executed.</div>
+      <div class="swatches" role="group" aria-label="Recolor palette">
+        <button class="swatch" data-color="#ffb000" aria-label="Amber"></button>
+        <button class="swatch" data-color="#3ec6a8" aria-label="Teal"></button>
+        <button class="swatch" data-color="#b48cff" aria-label="Violet"></button>
+      </div>
+      <div class="spacer"></div>
+      <label class="toggle"><input id="quiet" type="checkbox" /> Quiet mode (cap to periphery)</label>
+      <button id="undo" class="plain">Undo last chain (<span id="undo-depth">0</span>)</button>
+      <button id="reset" class="plain">Reset cubes</button>
+      <button id="toggle-receipts" class="plain">Receipts</button>
+      <button id="export" class="plain">Export telemetry</button>
+    </header>
+
+    <aside id="receipts" class="hidden" aria-label="Delivery receipts">
+      <h2>Why each offer arrived the way it did</h2>
+      <ul id="receipt-list"></ul>
+    </aside>
+
+    <div id="offer" class="hidden" role="dialog" aria-live="polite">
+      <div id="offer-label"></div>
+      <div id="offer-meta"></div>
+      <div class="row">
+        <button id="accept" class="plain">Accept (Enter)</button>
+        <button id="dismiss" class="plain">Dismiss</button>
+      </div>
+    </div>
+
+    <footer>
+      Pick a color, then recolor cubes one by one. When the evidence is strong
+      enough, the system offers to finish the rest. Accepting is the commit.
+    </footer>
+
+    <script nomodule>
+      document.getElementById('boot').textContent =
+        'This browser does not support ES modules, so the app cannot run here.';
+    </script>
+    <script type="module" src="/src/host/main.ts"></script>
+  </body>
+</html>
